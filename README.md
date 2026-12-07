@@ -72,7 +72,7 @@ This feature helps manage follow-up messages when quota or rate limits are reach
 
 Codex now reloads authentication after external `auth.json` writes settle, so account changes can be picked up without restarting at safe boundaries.
 
-* **TUI**: Tracks `auth.json` changes without watching the whole `CODEX_HOME` directory: when the file exists, Codext watches the file directly; when it is absent, Codext lightly polls for it to appear again. Auth is deferred until any active task completes; transient read errors do not clear cached auth.
+* **TUI**: Polls only the `CODEX_HOME/auth.json` path (no directory-wide watcher) and debounces writes before reloading. Auth is deferred until any active task completes; transient read errors do not clear cached auth.
 * **App-server**: Reloads auth before `thread/start`, `thread/resume`, and `turn/start` when no turn is running, so the new account is picked up at the next safe request boundary.
 
 This enables auth refresh for TUI and Codex App flows when external tools update `auth.json`.

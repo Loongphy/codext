@@ -156,6 +156,7 @@ impl ChatWidget {
         if let Ok(native_cwd) = session.cwd.to_abs_path() {
             self.config.cwd = native_cwd;
         }
+        self.sync_status_header_git_status_poller();
         if previous_thread_id.is_none()
             && let Some(event) = crate::app::provider::refresh_list_if_present(self)
         {
@@ -411,7 +412,7 @@ impl ChatWidget {
             }
         }
         self.transcript.last_plan_progress = None;
-        self.last_rendered_user_message_display = None;
+        self.pending_local_user_message_echo = None;
         self.last_rendered_user_message_client_id = None;
         self.clear_pending_rate_limit_reset_hint();
         self.set_token_info(/*info*/ None);
