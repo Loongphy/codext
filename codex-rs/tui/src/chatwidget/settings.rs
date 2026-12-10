@@ -582,6 +582,7 @@ impl ChatWidget {
             &self.current_workspace_roots,
         );
         self.current_cwd = cwd;
+        self.sync_status_header_git_status_poller();
         self.set_model_provider(&settings.model_provider);
         self.set_daybreak_enabled(self.daybreak_enabled);
         self.set_service_tier(settings.service_tier.clone());

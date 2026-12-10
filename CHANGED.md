@@ -53,6 +53,11 @@ Implementation must follow the status-header skill .agents/skills/status-header/
 - When a later Codex rate-limit snapshot shows quota available again, Codext resumes autosend and submits exactly the first queued user message; any additional queued messages remain queued for normal FIFO draining after that turn completes.
 - If both a parked usage-limit recovery prompt and user-queued follow-ups exist when quota recovers, the user-queued follow-up wins and the stale synthetic recovery prompt is cleared.
 
+## TUI user-message echo dedupe
+
+- The TUI suppresses the app-server echo of a prompt only when it matches the message this TUI rendered locally for that same turn; a different client's identical text in another turn is still rendered for this client.
+- The turn-scoped local echo marker is cleared when the turn starts or completes, so repeated identical prompts such as synthetic `Continue` recovery turns still render one user cell per turn.
+
 ## TUI server-overload auto-resume
 
 - When a turn fails with `ServerOverloaded`, the TUI automatically submits a `Continue` user turn so work resumes without manual intervention.
