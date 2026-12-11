@@ -237,6 +237,27 @@ jobs:
             --archive-dir "symbols-dist/${{ matrix.target }}" \
             --binaries "codex codex-code-mode-host codex-exec-server"
 
+      - name: Check x86-64 CLI startup without AVX or BMI2
+        if: ${{ matrix.target == 'x86_64-unknown-linux-musl' }}
+        shell: bash
+        run: |
+          sudo apt-get install -y --no-install-recommends qemu-user
+          cd target/x86_64-unknown-linux-musl/release
+          for cpu in Nehalem SandyBridge; do
+            echo "Checking codex exec on $cpu"
+            CODEX_HOME="$(mktemp -d "$HOME/codex-smoke.XXXXXX")"
+            export CODEX_HOME
+            # --version skips OpenSSL initialization. Reach the offline auth check.
+            status=0
+            timeout 60 qemu-x86_64 -cpu "$cpu" ./codex exec --skip-git-repo-check smoke </dev/null 2>&1 |
+              tee "$CODEX_HOME/exec.log" || status=$?
+            if [[ "$status" != 1 ]]; then
+              echo "Unexpected codex exec exit status on $cpu: $status" >&2
+              exit 1
+            fi
+            grep -q 'Not logged in' "$CODEX_HOME/exec.log"
+          done
+
       - uses: actions/upload-artifact@v7
         with:
           name: codex-bin-${{ matrix.target }}

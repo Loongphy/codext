@@ -2,6 +2,7 @@
 //! Results carry a request ID so account changes and reconnects reject obsolete identities.
 
 use super::App;
+use super::AuthIdentity;
 use crate::app_event::AppEvent;
 use crate::app_server_session::AppServerSession;
 use codex_app_server_protocol::Account;
@@ -12,28 +13,64 @@ use codex_app_server_protocol::RequestId;
 use std::time::Duration;
 use uuid::Uuid;
 
-pub(super) struct AccountEmailRequestId {
-    pub(super) id: Uuid,
-    pub(super) backend_id: crate::backend_id::BackendId,
-    pub(super) provider_id: String,
-    pub(super) provider: Option<codex_model_provider_info::ModelProviderInfo>,
-    pub(super) uses_openai_auth: bool,
+/// State of the identity resolution that follows an account change signal.
+///
+/// `Pending` is an in-flight `account/read` issued after an `AccountUpdated`
+/// notification: the notification carries no email, so the refreshed identity
+/// only becomes comparable once this read lands; `previous_identity` is the
+/// snapshot taken before the display was updated, letting the response detect
+/// a real account switch (and not a same-account token refresh) at that point.
+/// The remaining fields capture where the request was issued from so a late
+/// response is only applied to the backend/provider editors it belongs to.
+/// `Fired` remembers the identity switch side effects already ran for, so a
+/// second signal for the same change — the auth file watcher's `account/reload`
+/// response or a reconnect bootstrap — does not emit a duplicate warning or
+/// release parked work twice.
+pub(super) enum AccountIdentityRefresh {
+    Pending {
+        request_id: Uuid,
+        previous_identity: Option<AuthIdentity>,
+        backend_id: crate::backend_id::BackendId,
+        provider_id: String,
+        provider: Option<codex_model_provider_info::ModelProviderInfo>,
+        uses_openai_auth: bool,
+    },
+    Fired(AuthIdentity),
+}
+
+impl AccountIdentityRefresh {
+    /// Whether an `account/read` response with `request_id` answers this
+    /// pending refresh.
+    pub(super) fn is_pending_for(&self, request_id: Uuid) -> bool {
+        matches!(
+            self,
+            Self::Pending {
+                request_id: pending_id,
+                ..
+            } if *pending_id == request_id
+        )
+    }
 }
 
 impl App {
-    pub(super) fn refresh_account_email(&mut self, app_server: &AppServerSession) {
+    pub(super) fn refresh_account_email(
+        &mut self,
+        app_server: &AppServerSession,
+        previous_identity: Option<AuthIdentity>,
+    ) {
         let request_id = Uuid::new_v4();
         let source = &self.chat_widget;
         let provider_id = source.quota_provider_id();
         let provider = source.config_ref().model_providers.get(provider_id);
-        self.account_email_request_id = Some(Box::new(AccountEmailRequestId {
-            id: request_id,
+        self.account_email_request_id = Some(AccountIdentityRefresh::Pending {
+            request_id,
+            previous_identity,
             backend_id: app_server.backend_id(),
             provider_id: provider_id.into(),
             provider: provider.cloned(),
             uses_openai_auth: source.requires_openai_auth
                 && provider.is_some_and(|p| p.requires_openai_auth),
-        }));
+        });
         let request_handle = app_server.request_handle();
         let app_event_tx = self.app_event_tx.clone();
         tokio::spawn(async move {

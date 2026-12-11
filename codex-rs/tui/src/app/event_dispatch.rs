@@ -1674,17 +1674,37 @@ impl App {
                     });
             }
             AppEvent::AccountEmailLoaded { request_id, email, workspace, plan_type } => {
-                if let Some(request) = self.account_email_request_id.take_if(|r| r.id == request_id)
-                    && request.backend_id == app_server.backend_id()
+                if let Some(account_status::AccountIdentityRefresh::Pending {
+                    previous_identity,
+                    backend_id,
+                    provider_id,
+                    provider,
+                    uses_openai_auth,
+                    ..
+                }) = self
+                    .account_email_request_id
+                    .take_if(|r| r.is_pending_for(request_id))
+                    && backend_id == app_server.backend_id()
                 {
                     let selected = self.thread_views.current_key();
-                    for (key, widget) in self.displayed_backend_editors(request.backend_id) {
-                        if widget.quota_provider_id() == request.provider_id
-                            && widget.config_ref().model_providers.get(&request.provider_id) == request.provider.as_ref()
-                            && (key == selected || (request.uses_openai_auth && widget.requires_openai_auth))
+                    for (key, widget) in self.displayed_backend_editors(backend_id) {
+                        if widget.quota_provider_id() == provider_id
+                            && widget.config_ref().model_providers.get(&provider_id)
+                                == provider.as_ref()
+                            && (key == selected
+                                || (uses_openai_auth && widget.requires_openai_auth))
                         {
-                            widget.on_account_email_loaded(email.clone(), workspace.clone(), plan_type);
+                            widget.on_account_email_loaded(
+                                email.clone(),
+                                workspace.clone(),
+                                plan_type,
+                            );
                         }
+                    }
+                    if let Some(previous) = previous_identity
+                        && self.finish_auth_identity_transition(&previous)
+                    {
+                        self.chat_widget.on_auth_reload_completed(/*identity_changed*/ true);
                     }
                 }
             }
@@ -2148,6 +2168,20 @@ impl App {
             AppEvent::FileSearchResult { query, matches } => {
                 self.chat_widget.apply_file_search_result(query, matches);
             }
+            AppEvent::ServerOverloadedRetry {
+                attempt,
+                generation,
+            } => {
+                self.chat_widget
+                    .on_server_overloaded_retry(attempt, generation);
+            }
+            AppEvent::AuthFileChanged => {
+                self.handle_auth_file_changed(app_server, /*attempt*/ 1)
+                    .await;
+            }
+            AppEvent::AuthFileChangedRetry { attempt } => {
+                self.handle_auth_file_changed(app_server, attempt).await;
+            }
             AppEvent::TaskSearchResult {
                 thread_id,
                 query,
@@ -2280,6 +2314,7 @@ impl App {
                             for snapshot in snapshots {
                                 self.chat_widget.on_rate_limit_snapshot(Some(snapshot));
                             }
+                            tui.frame_requester().schedule_frame();
                         }
                         RateLimitRefreshOrigin::StartupPrefetch {
                             reset_hint_request_id,
@@ -4183,6 +4218,10 @@ impl App {
                 {
                     tui.frame_requester().schedule_frame();
                 }
+            }
+            AppEvent::StatusHeaderGitStatusUpdated { cwd, summary } => {
+                self.chat_widget.set_status_header_git_status(cwd, summary);
+                tui.frame_requester().schedule_frame();
             }
             AppEvent::StatusLineSetupCancelled => {
                 self.chat_widget.cancel_status_line_setup();
