@@ -19,6 +19,13 @@ This file captures the fork-specific behavior reapplied on top of the current up
 - On success the row updates in place, the search filter re-applies, and selection stays on the renamed thread when possible.
 - The shortcut only claims `Ctrl+R` when no existing list keymap or custom binding uses it; archived sessions are read-only and cannot be renamed.
 
+## TUI history across accounts
+
+- The TUI resume and fork pickers (`tui/src/resume_picker.rs` `thread_list_params`) and their `--last` lookups (`tui/src/lib.rs` `latest_session_lookup_params`) pass `current_account_only: false`, so local sessions created under other accounts in the same `CODEX_HOME` remain discoverable after account switches.
+- Existing directory, provider, source, archive, and remote-backend filters stay unchanged; app-server `currentAccountOnly` defaults and stored thread creator metadata stay intact.
+- `codex exec resume --last` and other account-scoped TUI discovery paths (agents overview, task mentions, etc.) keep their existing account-filter behavior and are not broadened by this change.
+- Reapply notes: keep `current_account_only: false` in `thread_list_params` and `latest_session_lookup_params`; upstream sets both to `true`, so copying upstream files directly will reintroduce the cross-account filter.
+
 ## TUI status header and polling
 
 Implementation must follow the status-header skill .agents/skills/status-header/SKILL.md
