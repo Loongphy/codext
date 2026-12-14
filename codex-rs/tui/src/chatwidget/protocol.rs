@@ -151,6 +151,13 @@ impl ChatWidget {
                 if replay_kind.is_none() {
                     self.set_awaiting_cloud_turn(/*awaiting*/ false);
                 }
+                // Bind the local echo marker to this turn so the matching server echo
+                // is not rendered twice.
+                if let Some(pending) = self.pending_local_user_message_echo.as_mut()
+                    && pending.turn_id.is_none()
+                {
+                    pending.turn_id = Some(notification.turn.id.clone());
+                }
                 self.turn_lifecycle.has_turn_history = true;
                 if self
                     .bottom_pane
@@ -532,6 +539,13 @@ impl ChatWidget {
         // User-message dedupe only suppresses the app-server echo of a prompt
         // this TUI already rendered locally. Once that turn ends, another
         // client can submit the same text and it still needs its own user cell.
+        if self
+            .pending_local_user_message_echo
+            .as_ref()
+            .is_some_and(|pending| pending.turn_id.as_deref() == Some(&notification.turn.id))
+        {
+            self.pending_local_user_message_echo = None;
+        }
         self.last_rendered_user_message_display = None;
         let mut question_drafts = None;
         let live_turn =

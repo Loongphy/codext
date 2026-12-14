@@ -570,14 +570,22 @@ impl ChatWidget {
             render_in_history && matches!(&self.codex_op_target, CodexOpTarget::AppEvent);
         if render_before_submit {
             self.transcript.cloud_prompt_id = Some(client_user_message_id.clone());
-            self.on_user_message_display(user_message_display_for_history(
+            let display = user_message_display_for_history(
                 submitted_message.clone(),
                 &history_record,
-            ));
+            );
+            self.pending_local_user_message_echo = Some(PendingLocalUserMessageEcho {
+                display: display.clone(),
+                turn_id: None,
+            });
+            self.on_user_message_display(display);
         }
 
         // The app submits recourse turns directly to the verified fork.
         if source != UserMessageSource::SafetyRecourse && !self.submit_op(op.clone()) {
+            if render_before_submit {
+                self.pending_local_user_message_echo = None;
+            }
             return (false, None);
         }
         if source != UserMessageSource::QuestionAnswer {
@@ -657,7 +665,11 @@ impl ChatWidget {
         }
         if let Some(display) = submitted_image_display {
             // Match the server echo's portable media without changing the locally rendered cell.
-            self.last_rendered_user_message_display = Some(display);
+            self.last_rendered_user_message_display = Some(display.clone());
+            self.pending_local_user_message_echo = Some(PendingLocalUserMessageEcho {
+                display,
+                turn_id: None,
+            });
         }
 
         (true, Some(op))
