@@ -93,6 +93,7 @@ impl ChatWidget {
 
     pub(crate) fn prepare_safety_buffered_retry_submission(&mut self, prompt: UserMessage) {
         self.last_rendered_user_message_display = None;
+        self.pending_local_user_message_echo = None;
         self.finalize_turn();
         self.safety_buffering_prompt = Some(prompt);
         self.input_queue.user_turn_pending_start = true;
@@ -104,6 +105,10 @@ impl ChatWidget {
         client_id: String,
     ) {
         self.transcript.cloud_prompt_id = Some(client_id);
+        self.pending_local_user_message_echo = Some(PendingLocalUserMessageEcho {
+            display: display.clone(),
+            turn_id: None,
+        });
         self.on_user_message_display(display);
     }
 
