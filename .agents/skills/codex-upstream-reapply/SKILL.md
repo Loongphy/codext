@@ -25,10 +25,14 @@ description: 'Reapply a fork or secondary-development branch onto the latest sta
 5. `TAG=最新稳定正式版 Rust tag`
 说明：只接受精确匹配 `rust-vX.Y.Z` 的 tag，例如 `rust-v0.117.0`；忽略 `rust-v0.117.0-alpha.1`
 6. `OLD_BRANCH=当前分支`
-说明：用 `git branch --show-current` 或等价命令获取
-7. `NEW_BRANCH=feat/<TAG>`
-8. 如果当前分支已经等于 `TAG` 或 `feat/<TAG>`，说明已经对齐到最新正式版，直接停止，不再继续重实现流程
-9. 如果不一致，再执行后续 reapply 逻辑
+说明：用 `git branch --show-current` 或等价命令获取；默认值仍然是当前分支，但生成 bundle 前必须先通过 `origin/main` 同步校验
+7. `MAIN_REF=origin/main`
+说明：fork 主线引用；需要时可显式传 `--main-ref <ref>` 覆盖
+8. `NEW_BRANCH=feat/<TAG>`
+9. 先执行 main 同步校验：`git fetch origin main`，并确认 `origin/main` 是 `OLD_BRANCH` 的祖先，或者两者代码树完全一致（`git diff --quiet origin/main OLD_BRANCH`）；如果 `OLD_BRANCH` 落后于 `origin/main`，必须停止并提示先同步当前分支，或显式指定 `--old-branch origin/main`（确需跳过时使用 `--allow-unsynced-old-branch`）
+10. 如果当前分支已经等于 `TAG` 或 `feat/<TAG>`，也必须先完成上面的同步校验；名称匹配但落后于 `origin/main` 时输出警告/错误，不能静默停止或继续
+11. 如果同步校验通过且当前分支已经等于 `TAG` 或 `feat/<TAG>`，说明已经对齐到最新正式版，直接停止，不再继续重实现流程
+12. 如果不一致，再执行后续 reapply 逻辑
 
 ## Inputs (每次明确这些东西)
 
@@ -36,8 +40,10 @@ description: 'Reapply a fork or secondary-development branch onto the latest sta
 - `TAG_PATTERN`：tag 过滤规则（默认 `rust-*`）
 - `TAG`：你选择的 tag 版本（作为新分支起点；默认取最新稳定正式版 `rust-vX.Y.Z`）
 - `OLD_BRANCH`：原本二开的分支（包含改动 + 意图 Markdown；默认取“当前分支”）
+- `MAIN_REF`：fork 主线引用，用于校验 `OLD_BRANCH` 没有漏掉已合并的主线内容（默认 `origin/main`，可用 `--main-ref` 覆盖）
 - `NEW_BRANCH`：从 tag 新建的分支名（脚本默认 `feat/<tag-name>`）
 - 可选：`OLD_BASE_TAG`（仅当基线推断不可靠时显式指定）
+- 可选：`--allow-unsynced-old-branch`（显式跳过 `OLD_BRANCH` 与 `MAIN_REF` 的同步校验）
 
 ## Workflow (推荐：完全不 merge / 不 rebase 旧分支)
 
@@ -93,6 +99,8 @@ git remote add upstream https://github.com/openai/codex.git
 
 - 把工作区改动都提交到 `OLD_BRANCH`（包括你写的意图 Markdown）。
 - 建议把 `OLD_BRANCH` 推到你的 fork 远端（例如 `origin`），避免本地丢失。
+- 在 freeze 之后、生成 bundle 之前，先确认旧分支包含最新的 `origin/main`：`git fetch origin main`，并确认 `origin/main` 是 `OLD_BRANCH` 的祖先，或 `git diff --quiet origin/main <OLD_BRANCH>` 为真。
+- 如果 `OLD_BRANCH` 落后于 `origin/main`，先同步当前分支（例如 `git merge --ff-only origin/main`），或直接以 `--old-branch origin/main` 作为旧分支参考；`start_from_tag.sh` 会在生成 bundle 前自动执行这项校验并拒绝不同步的分支。
 - 可选：打一个 snapshot tag/branch，方便以后回溯。
 
 ### 3) Resolve TAG from upstream tags
@@ -141,7 +149,9 @@ bash .agents/skills/codex-upstream-reapply/scripts/start_from_tag.sh \
   --old-branch OLD_BRANCH
 ```
 
-脚本默认只 fetch `rust-*` tags，并自动选择最新稳定正式版；如确需放宽范围，再显式传 `--tag-pattern <glob>`。
+脚本默认会 fetch `upstream` 的 `rust-*` tags 和 `origin/main`，并自动选择最新稳定正式版；如确需放宽范围，再显式传 `--tag-pattern <glob>`。
+
+脚本在生成 bundle 前会校验 `OLD_BRANCH` 与 `MAIN_REF`（默认 `origin/main`）的同步关系：只有 `MAIN_REF` 是 `OLD_BRANCH` 的祖先，或两者代码树完全一致时才允许继续；如果 `OLD_BRANCH` 落后于主线，会直接停止并提示先同步当前分支或显式指定 `--old-branch origin/main`。可用 `--main-ref <ref>` 覆盖主线引用；只有在明确知道为什么不同步时才用 `--allow-unsynced-old-branch` 跳过校验。
 
 它会记录：
 
@@ -301,6 +311,7 @@ push 之前做一次本地 npm 包 smoke test，确认 reapply 出的 CLI 能以
 - 推送当前 reapply 分支到 `origin`。
 - 同一提交强制推送到 `origin/main`。
 - 后续每次更新后，也都要把同一提交同步推送到这两个分支。
+- 任何外部 PR 合并进 `origin/main` 后（包括通过 GitHub rebase/squash 合并导致 commit hash 变化的情况），必须把当前 `feat/rust-vX.Y.Z` 分支同步/快进到新的 `origin/main`，或者确认 `--old-branch origin/main` 已包含全部合并内容；不要只更新 main 而让当前分支停在旧提交上。
 - 推送后必须确认 CI 状态：`gh run list --repo <fork> --branch <branch>` 确认 release workflow 已触发，并跟进到能下结论的状态。区分真实构建失败与基础设施问题（job 长时间未分配 runner、`The job was not acquired by Runner` 这类容量/排队失败属于基础设施问题，可在报告中说明并视情况 `gh run rerun --failed`）。不确认 CI 结果之前，不要把整个 reapply 汇报为"完成"。
 - CI 的失败修复不属于 reapply 本体；发现真实失败时向用户报告失败 job/日志摘要与初步判断，由用户决定是否让你继续修。
 

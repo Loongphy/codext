@@ -16,12 +16,15 @@ Options:
   --tag-pattern <glob>    Only fetch/list tags matching this glob (default: rust-*)
   --tag <tag>             Selected tag (optional; default: latest stable rust-vX.Y.Z)
   --old-branch <name>     Old customization branch (default: current branch)
+  --main-ref <ref>        Fork main ref used to validate OLD_BRANCH (default: origin/main)
   --new-branch <name>     New branch to create from tag (default: feat/<tag-name>)
   --old-base-tag <tag>    Explicit base tag for OLD_BRANCH (override base inference)
   --out <dir>             Bundle output directory (optional)
   --copy-all              Copy ALL changed files into bundle/old/
   --no-copy-docs          Do not copy changed Markdown docs into bundle/old/
-  --no-fetch              Do not run git fetch (default: fetch tags best-effort)
+  --allow-unsynced-old-branch
+                          Skip OLD_BRANCH/main sync validation (not recommended)
+  --no-fetch              Do not run git fetch (tags and main ref)
   -h, --help              Show help
 EOF
 }
@@ -379,6 +382,37 @@ readonly REQUIRED_NPM_RELEASE_COPY_PATHS=(
 
 readonly NPM_RELEASE_SKILL_REF=".agents/skills/codex-upstream-reapply/references/npm-release.md"
 
+validate_old_branch_is_synced_with_main() {
+  local old_branch="$1"
+  local main_ref="${MAIN_REF}"
+  local behind=""
+  local ahead=""
+
+  if [[ "${ALLOW_UNSYNCED_OLD_BRANCH}" == "1" ]]; then
+    echo "[WARN] Skipping OLD_BRANCH sync validation with ${main_ref} (--allow-unsynced-old-branch)."
+    return 0
+  fi
+
+  if [[ -z "${main_ref}" ]] || ! git rev-parse --verify --quiet "${main_ref}^{commit}" >/dev/null; then
+    die "Missing MAIN_REF '${main_ref}'; fetch it first (for example: git fetch origin main) or pass --main-ref <ref>."
+  fi
+
+  if git merge-base --is-ancestor "${main_ref}" "${old_branch}" \
+    || git diff --quiet "${main_ref}" "${old_branch}"; then
+    if [[ "${old_branch}" != "${main_ref}" ]]; then
+      ahead="$(git rev-list --count "${main_ref}..${old_branch}")"
+      if [[ "${ahead}" != "0" ]]; then
+        echo "[WARN] ${old_branch} has ${ahead} commit(s) not in ${main_ref}; make sure those old-branch changes are intentional."
+      fi
+    fi
+    return 0
+  fi
+
+  behind="$(git rev-list --count "${old_branch}..${main_ref}")"
+  ahead="$(git rev-list --count "${main_ref}..${old_branch}")"
+  die "OLD_BRANCH ${old_branch} is not synced with ${main_ref} (behind=${behind}, ahead=${ahead}). Sync ${old_branch} with ${main_ref} first, or pass --old-branch ${main_ref} (or --allow-unsynced-old-branch to override intentionally)."
+}
+
 has_npm_release_reapply() {
   local old_branch="$1"
   path_exists_in_ref "${old_branch}" "${NPM_RELEASE_SKILL_REF}"
@@ -411,6 +445,7 @@ REMOTE="upstream"
 TAG_PATTERN="rust-*"
 TAG=""
 OLD_BRANCH=""
+MAIN_REF="origin/main"
 NEW_BRANCH=""
 OLD_BASE_TAG=""
 OUT_DIR=""
@@ -418,6 +453,7 @@ COPY_ALL=0
 COPY_DOCS=1
 NO_FETCH=0
 AUTO_NEW_BRANCH=0
+ALLOW_UNSYNCED_OLD_BRANCH=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -435,6 +471,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --old-branch)
       OLD_BRANCH="${2:-}"
+      shift 2
+      ;;
+    --main-ref)
+      MAIN_REF="${2:-}"
       shift 2
       ;;
     --new-branch)
@@ -455,6 +495,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-copy-docs)
       COPY_DOCS=0
+      shift
+      ;;
+    --allow-unsynced-old-branch)
+      ALLOW_UNSYNCED_OLD_BRANCH=1
       shift
       ;;
     --no-fetch)
@@ -479,6 +523,19 @@ if [[ "${NO_FETCH}" != "1" ]]; then
   if ! git fetch "${REMOTE}" "$(tag_refspec)" --prune; then
     echo "[WARN] git fetch failed; continuing with local refs."
   fi
+
+  if [[ "${MAIN_REF}" == */* ]]; then
+    main_remote="${MAIN_REF%%/*}"
+    main_branch="${MAIN_REF#*/}"
+    if git remote get-url "${main_remote}" >/dev/null 2>&1; then
+      echo "[INFO] Fetching ${main_branch} from ${main_remote} for OLD_BRANCH sync validation..."
+      if ! git fetch "${main_remote}" "${main_branch}"; then
+        die "Unable to fetch ${MAIN_REF}. Check your network/remotes, or pass --no-fetch / --allow-unsynced-old-branch intentionally."
+      fi
+    else
+      echo "[WARN] Remote '${main_remote}' not found; using existing ref ${MAIN_REF} for sync validation."
+    fi
+  fi
 fi
 
 if [[ -z "${OLD_BRANCH}" ]]; then
@@ -487,6 +544,8 @@ fi
 
 [[ -n "${OLD_BRANCH}" ]] || die "--old-branch resolved to empty"
 [[ "${OLD_BRANCH}" != "HEAD" ]] || die "Detached HEAD; pass --old-branch <name>."
+
+validate_old_branch_is_synced_with_main "${OLD_BRANCH}"
 
 if [[ -z "${TAG}" ]]; then
   if ! TAG="$(latest_stable_tag)"; then
