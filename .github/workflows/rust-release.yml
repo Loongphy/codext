@@ -224,18 +224,16 @@ jobs:
             cp "target/${{ matrix.target }}/release/bwrap" "${staged_dir}/bwrap"
           fi
 
-      - name: Archive Linux symbols and strip staged binary
+      - name: Strip staged Linux binaries
         if: ${{ contains(matrix.target, 'unknown-linux-musl') }}
         shell: bash
         run: |
           set -euo pipefail
           staged_dir="${RUNNER_TEMP}/release-bin/${{ matrix.target }}"
-          bash "${GITHUB_WORKSPACE}/.github/scripts/archive-release-symbols-and-strip-binaries.sh" \
-            --target "${{ matrix.target }}" \
-            --artifact-name "${{ matrix.target }}" \
-            --release-dir "${staged_dir}" \
-            --archive-dir "symbols-dist/${{ matrix.target }}" \
-            --binaries "codex codex-code-mode-host codex-exec-server"
+          binaries=(codex codex-code-mode-host codex-exec-server)
+          for binary in "${binaries[@]}"; do
+            strip --strip-debug --strip-unneeded "${staged_dir}/${binary}"
+          done
 
       - name: Check x86-64 CLI startup without AVX or BMI2
         if: ${{ matrix.target == 'x86_64-unknown-linux-musl' }}
@@ -266,13 +264,6 @@ jobs:
             ${{ runner.temp }}/release-bin/${{ matrix.target }}/codex-code-mode-host
             ${{ runner.temp }}/release-bin/${{ matrix.target }}/codex-exec-server
             ${{ runner.temp }}/release-bin/${{ matrix.target }}/bwrap
-          if-no-files-found: error
-
-      - if: ${{ contains(matrix.target, 'unknown-linux-musl') }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: codex-symbols-${{ matrix.target }}
-          path: codex-rs/symbols-dist/${{ matrix.target }}/*
           if-no-files-found: error
 
   build-windows:
@@ -395,12 +386,6 @@ jobs:
           pattern: codex-bin-*
           path: ${{ runner.temp }}/artifacts
 
-      - name: Download Linux symbols artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: codex-symbols-*
-          path: ${{ runner.temp }}/symbols
-
       - name: Stage release assets
         env:
           VERSION: ${{ steps.compute.outputs.release_version }}
@@ -468,13 +453,6 @@ jobs:
           stage_package x86_64-apple-darwin darwin-x64
           stage_package aarch64-apple-darwin darwin-arm64
           stage_package x86_64-pc-windows-msvc win32-x64
-
-          symbols_root="${RUNNER_TEMP}/symbols"
-          if [[ -d "${symbols_root}" ]]; then
-            while IFS= read -r symbol_archive; do
-              cp "${symbol_archive}" "${out_dir}/"
-            done < <(find "${symbols_root}" -type f -name '*.tar.gz' | sort)
-          fi
 
       - name: Create or update GitHub Release
         env:
