@@ -11,6 +11,7 @@ use super::startup_bootstrap::bootstrap_server_owned_start;
 use super::startup_bootstrap::uses_server_owned_fresh_bootstrap;
 use super::*;
 use crate::app_server_session::confirm_added_directories;
+use crate::auth_watch::AuthWatch;
 use crate::session_start::SessionStartAction;
 use crate::session_start::SessionStartConfig;
 use crate::session_start::SessionStartOutcome;
@@ -511,6 +512,14 @@ impl App {
             tui.suspend_context.sleep = app_event_tx.system_sleep.linux.clone();
         }
         let _system_sleep_monitor = crate::system_sleep::start(app_event_tx.system_sleep.clone());
+        let auth_watch = if config.features.enabled(Feature::CodextAuthReload) {
+            Some(AuthWatch::start(
+                config.codex_home.as_path(),
+                app_event_tx.clone(),
+            ))
+        } else {
+            None
+        };
         if let Some(message) = project_config_warning(&config) {
             app_event_tx.send(AppEvent::InsertHistoryCell(Box::new(
                 history_cell::StartupWarningsCell::new(vec![message]),
@@ -1367,6 +1376,7 @@ See the Codex keymap documentation for supported actions and examples."
             model_offers: Default::default(),
             thread_views: ThreadViews::new(app_server.backend_id(), chat_widget),
             workspace_command_runner: Some(workspace_command_runner),
+            _auth_watch: auth_watch,
             backend_preference_context,
             config,
             local_settings,
