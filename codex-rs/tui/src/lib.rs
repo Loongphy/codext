@@ -119,6 +119,7 @@ mod app_server_connection;
 mod app_server_session;
 mod approval_events;
 mod async_question_reply;
+mod auth_watch;
 mod backend_banners;
 mod backend_id;
 mod bottom_pane;
@@ -166,6 +167,7 @@ mod external_editor;
 mod file_search;
 mod get_git_diff;
 mod git_action_directives;
+mod git_status;
 mod goal_display;
 mod goal_files;
 mod history_cell;
@@ -927,7 +929,7 @@ fn latest_session_lookup_params(
 ) -> ThreadListParams {
     ThreadListParams {
         include_attached_threads: false,
-        current_account_only: true,
+        current_account_only: false,
         included_thread_ids: None,
         excluded_thread_ids: None,
         attached_to_thread_id: None,
