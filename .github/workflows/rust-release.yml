@@ -30,6 +30,11 @@ jobs:
         working-directory: codex-rs
     env:
       CARGO_PROFILE_RELEASE_LTO: thin
+      # Codext does not publish Linux/macOS debug symbol artifacts (and strips
+      # Linux binaries before upload). Disabling release debuginfo cuts
+      # ThinLTO/linker peak RAM on 15 GiB Linux arm64 runners and shrinks the
+      # target/ cache and macos-15-intel build time.
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       # Avoid intermittent SecureTransport/libgit2 failures while fetching
       # libwebrtc's nested libyuv submodule on macOS release runners.
@@ -203,10 +208,13 @@ jobs:
         env:
           CODEX_BUNDLED_STATSIG_CLIENT_KEY: ${{ vars.CODEX_STATSIG_CLIENT_KEY }}
         run: |
-          cargo build --locked --target ${{ matrix.target }} --release --timings \
-            --bin codex \
-            --bin codex-code-mode-host \
-            --bin codex-exec-server
+          set -euo pipefail
+          # Build each binary sequentially at workspace level so shared library
+          # crates compile once while heavy ThinLTO/link steps (codex + V8
+          # codex-code-mode-host) never compete for RAM concurrently.
+          for bin in codex codex-code-mode-host codex-exec-server; do
+            cargo build --locked --target "${{ matrix.target }}" --release --timings --bin "${bin}"
+          done
 
       - name: Stage Unix binary artifact
         shell: bash

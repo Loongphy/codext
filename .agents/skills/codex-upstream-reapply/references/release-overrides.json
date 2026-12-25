@@ -14,5 +14,8 @@
     "mode": "main_push",
     "reason": "codext publishes continuous fork builds instead of upstream tag releases"
   },
-  "allowed_deviations": []
+  "allowed_deviations": [
+    "build-unix sets CARGO_PROFILE_RELEASE_DEBUG=0 because codext does not publish Linux/macOS debug symbol archives and strips Linux binaries before upload",
+    "build-unix runs workspace-level cargo build --bin <bin> sequentially for codex, codex-code-mode-host, and codex-exec-server to avoid concurrent ThinLTO/link OOM on standard GitHub-hosted 15 GiB runners"
+  ]
 }
